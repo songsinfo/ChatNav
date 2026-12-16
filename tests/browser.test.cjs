@@ -223,6 +223,20 @@ async function check() {
     shortA.remove();
     shortB.remove();
 
+    // Hidden cached <main> (like ChatGPT SPA keeping previous chat display:none) must be skipped in favor of visible <main>.
+    scroll.style.display = 'none';
+    const newMain = document.createElement('main');
+    newMain.style.cssText = 'height:600px;overflow:auto;width:100%';
+    newMain.innerHTML = '<div style="height:450px"><div data-accepted-prompt-id="new-1">切换后的新会话第一轮</div><div data-turn-response="answer"><div data-markdown-text-style="assistant-message"><h2>新会话章节1</h2><p>新回答1</p></div></div></div><div style="height:450px"><div data-accepted-prompt-id="new-2">切换后的新会话第二轮</div><div data-turn-response="answer"><div data-markdown-text-style="assistant-message"><h2>新会话章节2</h2><p>新回答2</p></div></div></div>';
+    document.body.append(newMain);
+    document.dispatchEvent(new CustomEvent('chatnav:turns-updated', { detail: JSON.stringify({ conversationId: '', turns: [] }) }));
+    await wait(() => qDots().length === 2 && qDots()[0].getAttribute('aria-label').includes('切换后的新会话第一轮'));
+    qDots()[1].click();
+    await wait(() => newMain.scrollTop > 0);
+    assert(scroll.scrollTop === 0, 'scrolled visible new main, not hidden cached main');
+    newMain.remove();
+    scroll.style.display = '';
+
     document.dispatchEvent(new CustomEvent('chatnav:turns-updated', { detail: JSON.stringify({ conversationId: '', turns: [] }) }));
     await wait(() => host.hidden);
   }

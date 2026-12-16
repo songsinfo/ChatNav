@@ -7,7 +7,18 @@ const query = claude
   : '[data-message-author-role="user"],[data-turn="user"],[data-chatgpt-search-unit-key$=":user"],[data-accepted-prompt-id],[data-transcript-key^="user-message-"]';
 const answerSel = '[data-message-author-role="assistant"],[data-turn="assistant"],[data-testid="assistant-message"],[data-chatgpt-assistant-response],[data-turn-response="answer"],[data-markdown-text-style="assistant-message"],.font-claude-response,.font-claude-message';
 const noiseSel = '[role="dialog"],[data-testid*="thinking"],[data-testid*="artifact"],[data-testid*="canvas"]';
-const scope = () => document.querySelector(claude ? '[data-testid="transcript-list"]' : 'main') || document.querySelector('main') || document.body;
+const scope = () => {
+  const sel = claude ? '[data-testid="transcript-list"],main' : 'main';
+  const list = document.querySelectorAll ? [...document.querySelectorAll(sel)] : [];
+  const vis = list.find(el => {
+    if (!el?.isConnected || el.getClientRects().length === 0) return false;
+    for (let a = el; a && a !== document.body; a = a.parentElement) {
+      if (a.hidden || getComputedStyle(a).display === 'none') return false;
+    }
+    return true;
+  });
+  return vis || document.querySelector(claude ? '[data-testid="transcript-list"]' : 'main') || document.querySelector('main') || document.body;
+};
 
 const host = document.createElement('aside');
 host.id = 'chatnav-tabs';
