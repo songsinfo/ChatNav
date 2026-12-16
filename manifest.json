@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "ChatNav · 对话页签",
+  "version": "0.1.0",
+  "description": "在长对话右侧显示可读页签。跳到问题、标题或代码块，再回到刚才的位置。",
+  "permissions": ["storage"],
+  "content_scripts": [{
+    "matches": ["https://chatgpt.com/*", "https://claude.ai/*"],
+    "js": ["core.js", "nav.js"],
+    "run_at": "document_idle"
+  }]
+}
