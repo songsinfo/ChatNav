@@ -381,7 +381,7 @@ function persistPatch(patchMap, targetRoute = route) {
 function reset() {
   route = location.origin + location.pathname;
   back = []; forward = []; prefs = {}; rows = []; byId.clear();
-  active = -1; activePart = -1;
+  box = null; active = -1; activePart = -1;
   nodeIds = new WeakMap(); duplicates = new Map();
   capturedTurns = []; knownY = new Map(); cancelPendingJump();
   const current = ++generation;
@@ -410,14 +410,32 @@ function update(r, nextSettings) {
 }
 
 function scroller(node) {
-  if (!node) return document.scrollingElement;
   const mounted = rows.filter(r => available(r.node));
-  for (let a = node.parentElement; a; a = a.parentElement) {
-    if (/auto|scroll/.test(getComputedStyle(a).overflowY) && a.clientHeight > 0 && a.scrollHeight > a.clientHeight && mounted.every(r => a.contains(r.node))) {
-      return a;
+  const check = (a, requireOverflow) =>
+    a && /auto|scroll/.test(getComputedStyle(a).overflowY)
+    && a.clientHeight > 0
+    && (!requireOverflow || a.scrollHeight > a.clientHeight)
+    && (!mounted.length || mounted.every(r => a.contains(r.node)));
+
+  if (node) {
+    for (let a = node.parentElement; a && a !== document.body; a = a.parentElement) {
+      if (check(a, true)) return a;
+    }
+    for (let a = node.parentElement; a && a !== document.body; a = a.parentElement) {
+      if (check(a, false)) return a;
     }
   }
-  return document.scrollingElement;
+  const page = scope();
+  let best = null, bestH = 0;
+  const candidates = page ? [page, ...(page.querySelectorAll?.('div,section,main') || [])] : [];
+  for (const a of candidates) {
+    if (!a || !/auto|scroll/.test(getComputedStyle(a).overflowY)) continue;
+    if (a.clientHeight > bestH && a.scrollHeight >= a.clientHeight) {
+      best = a;
+      bestH = a.clientHeight;
+    }
+  }
+  return best || document.scrollingElement;
 }
 
 const viewport = () => box === document.scrollingElement ? 0 : box.getBoundingClientRect().top;
@@ -462,14 +480,19 @@ function scan() {
       const msg = n.querySelector('[data-message-author-role="user"],[data-accepted-prompt-id]') || n;
       const q = text(msg).replace(/^(?:You said\s*[:：]|你说\s*[:：])\s*/i, '');
       if (!q) continue;
-      const stable = msg.getAttribute('data-message-id')
-        || msg.getAttribute('data-accepted-prompt-id')
-        || n.getAttribute('data-accepted-prompt-id')
-        || msg.getAttribute('data-chatgpt-search-message-ids')
-        || n.getAttribute('data-chatgpt-search-message-ids')
-        || n.getAttribute('data-transcript-key')
-        || n.getAttribute('data-turn-key')
-        || n.closest('[data-turn-id]')?.getAttribute('data-turn-id');
+      const rawIds = [
+        msg.getAttribute('data-message-id'),
+        msg.getAttribute('data-accepted-prompt-id'),
+        n.getAttribute('data-accepted-prompt-id'),
+        msg.getAttribute('data-chatgpt-search-message-ids'),
+        n.getAttribute('data-chatgpt-search-message-ids'),
+        (msg.getAttribute('data-chatgpt-search-unit-key') || '').replace(/:user$/, ''),
+        (n.getAttribute('data-chatgpt-search-unit-key') || '').replace(/:user$/, ''),
+        n.getAttribute('data-transcript-key'),
+        n.getAttribute('data-turn-key'),
+        n.closest('[data-turn-id]')?.getAttribute('data-turn-id')
+      ].filter(Boolean);
+      const stable = rawIds[0] || null;
       let saved = nodeIds.get(n);
       if (!saved || saved.q !== q || saved.stable !== stable) {
         const id0 = stable || C.hash(q);
@@ -478,7 +501,7 @@ function scan() {
         saved = { q, stable, id: 'm:' + id0 + ':' + duplicate };
         nodeIds.set(n, saved);
       }
-      domRows.push({ id: saved.id, rawId: stable || '', q, node: n, parts: [], sections: [], titles: [], bold: '', answerNode: null, answer: '' });
+      domRows.push({ id: saved.id, rawIds, q, node: n, parts: [], sections: [], titles: [], bold: '', answerNode: null, answer: '' });
     } else if (n.matches(answerSel)) {
       const last = domRows[domRows.length - 1];
       if (!last || n.closest(query + ',' + noiseSel) || !available(n)) continue;
@@ -508,16 +531,20 @@ function scan() {
 
   let next = domRows;
   if (capturedTurns.length) {
+    const norm = s => (s || '').replace(/\s+/g, '').slice(0, 60);
     const usedDom = new Set();
     const domByRaw = new Map();
     for (const dr of domRows) {
-      if (dr.rawId) domByRaw.set(dr.rawId, dr);
+      for (const rid of (dr.rawIds || [])) {
+        if (!domByRaw.has(rid)) domByRaw.set(rid, dr);
+      }
     }
     const merged = [];
     for (const ct of capturedTurns) {
       let dr = ct.id ? domByRaw.get(ct.id) : null;
       if (!dr || usedDom.has(dr)) {
-        dr = domRows.find(d => !usedDom.has(d) && d.q === ct.q) || null;
+        const cn = norm(ct.q);
+        dr = domRows.find(d => !usedDom.has(d) && (d.q === ct.q || (cn && (norm(d.q).startsWith(cn) || cn.startsWith(norm(d.q)))))) || null;
       }
       if (dr) usedDom.add(dr);
       const id = 'm:' + ct.id + ':0';
@@ -695,27 +722,41 @@ function align(n, top) {
   closeHover();
 }
 
+function findSectionNode(r, sectionName) {
+  if (!r || !sectionName) return null;
+  const direct = r.parts.find(p => p.name === sectionName && available(p.node))?.node;
+  if (direct) return direct;
+  if (r.answerNode && available(r.answerNode)) {
+    const target = C.clean(sectionName);
+    for (const h of r.answerNode.querySelectorAll('h1,h2,h3')) {
+      if (!available(h)) continue;
+      const name = C.clean(text(h)).slice(0, 80);
+      if (name === sectionName || name === target) return h;
+    }
+  }
+  return null;
+}
+
 function resolvePendingJump() {
-  if (!pendingJump || !box) return;
+  if (!pendingJump) return;
+  if (!box || !box.isConnected || box === document.scrollingElement) {
+    const firstMounted = rows.find(r => available(r.node))?.node || null;
+    box = scroller(firstMounted);
+  }
+  if (!box) { cancelPendingJump(true); return; }
+
   const { id, sectionName, targetIdx } = pendingJump;
   const idx = byId.get(id);
   const r = idx !== undefined ? rows[idx] : null;
   if (!r) { cancelPendingJump(true); return; }
 
-  const secNode = sectionName ? r.parts.find(p => p.name === sectionName && available(p.node))?.node : null;
+  const secNode = sectionName ? findSectionNode(r, sectionName) : null;
   const targetNode = sectionName ? (secNode || (available(r.node) ? r.node : null)) : (available(r.node) ? r.node : null);
   if (targetNode) {
     cancelPendingJump(true);
     align(targetNode, margin());
     return;
   }
-
-  if (pendingJump.attempts >= 60) {
-    cancelPendingJump(true);
-    notify('加载超时，请手动滚动查看');
-    return;
-  }
-  pendingJump.attempts++;
 
   let minMounted = Infinity, maxMounted = -1;
   rows.forEach((row, i) => {
@@ -724,6 +765,23 @@ function resolvePendingJump() {
       if (i > maxMounted) maxMounted = i;
     }
   });
+
+  const progressSig = `${box.scrollHeight}|${minMounted}|${maxMounted}`;
+  if (pendingJump.lastSig !== progressSig) {
+    pendingJump.lastSig = progressSig;
+    pendingJump.stalled = 0;
+  } else {
+    pendingJump.stalled = (pendingJump.stalled || 0) + 1;
+  }
+
+  const now = performance.now();
+  if (!pendingJump.startedAt) pendingJump.startedAt = now;
+  if (pendingJump.stalled >= 100 || (now - pendingJump.startedAt) >= 60000) {
+    cancelPendingJump(true);
+    notify('加载超时，请手动滚动查看');
+    return;
+  }
+  pendingJump.attempts++;
 
   const goingUp = targetIdx < minMounted;
   const goingDown = maxMounted >= 0 && targetIdx > maxMounted;
@@ -750,7 +808,7 @@ function resolvePendingJump() {
   }
 
   clearTimeout(pendingJump.timer);
-  pendingJump.timer = setTimeout(() => resolvePendingJump(), 240);
+  pendingJump.timer = setTimeout(() => resolvePendingJump(), 250);
 }
 
 function go(r, n = r.node, sectionName = '') {
@@ -765,11 +823,12 @@ function go(r, n = r.node, sectionName = '') {
   if (back.length > 40) back.shift();
   forward = [];
   historyUI();
-  if (n && available(n)) {
-    align(n, margin());
+  const resolved = (n && available(n)) ? n : (sectionName ? findSectionNode(r, sectionName) : (available(r.node) ? r.node : null));
+  if (resolved) {
+    align(resolved, margin());
   } else {
     closeHover();
-    pendingJump = { id: r.id, sectionName, targetIdx: byId.get(r.id), attempts: 0, timer: 0 };
+    pendingJump = { id: r.id, sectionName, targetIdx: byId.get(r.id), attempts: 0, timer: 0, stalled: 0, startedAt: 0, lastSig: '' };
     resolvePendingJump();
   }
 }
@@ -1067,5 +1126,10 @@ observer.observe(document.body, {
 });
 window.addEventListener('popstate', queue);
 window.navigation?.addEventListener('currententrychange', queue);
+if (typeof setInterval === 'function') {
+  setInterval(() => {
+    if (route && route !== location.origin + location.pathname) queue();
+  }, 400);
+}
 scan();
 })();

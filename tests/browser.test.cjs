@@ -196,6 +196,33 @@ async function check() {
     await wait(() => qDots().length === 20);
     assert($('rail').scrollHeight <= $('rail').clientHeight + 2, 'rail itself never needs internal scrolling');
 
+    // Short 2-turn conversation where captured turn ID differs from DOM ID (matched by normalized text):
+    // clicking dot & heading must jump directly without getting stuck in "loading" banner.
+    const shortA = document.createElement('div');
+    shortA.style.height = '450px';
+    shortA.innerHTML = '<div data-accepted-prompt-id="dom-id-1">  短对话第一轮   提问  </div><div data-turn-response="answer"><div data-markdown-text-style="assistant-message"><h2>短对话章节1</h2><p>简短回答1</p></div></div>';
+    const shortB = document.createElement('div');
+    shortB.style.height = '450px';
+    shortB.innerHTML = '<div data-accepted-prompt-id="dom-id-2">短对话第二轮提问</div><div data-turn-response="answer"><div data-markdown-text-style="assistant-message"><h2>短对话章节2</h2><p>简短回答2</p></div></div>';
+    scroll.append(shortA, shortB);
+    scroll.scrollTop = 0;
+    document.dispatchEvent(new CustomEvent('chatnav:turns-updated', {
+      detail: JSON.stringify({
+        conversationId: '',
+        complete: true,
+        turns: [
+          { id: 'api-id-1', q: '短对话第一轮 提问', headings: ['短对话章节1'], bold: '', answer: '简短回答1' },
+          { id: 'api-id-2', q: '短对话第二轮提问', headings: ['短对话章节2'], bold: '', answer: '简短回答2' }
+        ]
+      })
+    }));
+    await wait(() => qDots().length === 2);
+    qDots()[1].click();
+    await wait(() => scroll.scrollTop > 0);
+    assert($('note').hidden, 'short conversation jumps directly without stuck loading banner');
+    shortA.remove();
+    shortB.remove();
+
     document.dispatchEvent(new CustomEvent('chatnav:turns-updated', { detail: JSON.stringify({ conversationId: '', turns: [] }) }));
     await wait(() => host.hidden);
   }
