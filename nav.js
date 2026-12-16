@@ -200,12 +200,15 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--dot);outline-of
   color:var(--muted);
   background:var(--hover);
   border-radius:8px;
+  display:block;
+  width:100%;
+  margin:0 0 8px;
+}
+.question .clamp{
   display:-webkit-box;
   -webkit-line-clamp:2;
   -webkit-box-orient:vertical;
   overflow:hidden;
-  width:100%;
-  margin:0 0 8px;
 }
 .question:hover{color:var(--fg)}
 .choice{
@@ -956,7 +959,8 @@ function show(i, center, secIdx = -1) {
   const answerPreview = (r.answer || (r.answerNode ? extractAnswerSnippet(r.answerNode) : '')).trim();
   if (answerPreview) {
     const clipped = answerPreview.length > 60 ? answerPreview.slice(0, 60) + '…' : answerPreview;
-    button(popup, 'question', clipped, () => go(r, r.answerNode || r.node));
+    const qBox = button(popup, 'question', '', () => go(r, r.answerNode || r.node));
+    el(qBox, 'span', 'clamp', clipped);
   }
 
   if (r.parts.length) {
