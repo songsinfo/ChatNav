@@ -1,12 +1,25 @@
 {
   "manifest_version": 3,
-  "name": "ChatNav · 对话页签",
-  "version": "0.1.0",
-  "description": "在长对话右侧显示可读页签。跳到问题、标题或代码块，再回到刚才的位置。",
+  "name": "ChatNav · 对话导航",
+  "version": "0.2.0",
+  "description": "在 ChatGPT、Claude、Gemini 和 DeepSeek 右侧显示极简鱼眼绿点导航轨，支持悬停预览问题与回答摘要、章节跳转与回原位。",
   "permissions": ["storage"],
-  "content_scripts": [{
-    "matches": ["https://chatgpt.com/*", "https://claude.ai/*"],
-    "js": ["core.js", "nav.js"],
-    "run_at": "document_idle"
-  }]
+  "content_scripts": [
+    {
+      "matches": ["https://chatgpt.com/*"],
+      "js": ["capture.js"],
+      "world": "MAIN",
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://chatgpt.com/*",
+        "https://claude.ai/*",
+        "https://gemini.google.com/*",
+        "https://chat.deepseek.com/*"
+      ],
+      "js": ["core.js", "nav.js"],
+      "run_at": "document_idle"
+    }
+  ]
 }
