@@ -91,7 +91,7 @@ async function check() {
   assert($('popup').textContent.includes('代码 · const first = 1'), 'code label uses code text');
 
   // Click section heading inside popup to jump to answer heading.
-  const secBtn = [...$('popup').querySelectorAll('button')].find(b => b.textContent.includes('Chapter0'));
+  const secBtn = [...$('popup').querySelectorAll('button')].find(b => b.textContent.includes('↳ Chapter0'));
   secBtn.click();
   await wait(() => scroll.scrollTop > 0);
   assert(bubble.scrollTop === 0, 'do not scroll the first prompt bubble');
@@ -246,13 +246,21 @@ async function check() {
 
 async function main() {
   try {
-    for (const site of ['chatgpt', 'claude']) {
+    for (const site of ['chatgpt', 'claude', 'gemini', 'deepseek']) {
       let turns = '';
       for (let i = 0; i < 12; i++) {
-        const stable = i < 2 ? ' data-message-id="u' + i + '"' : '';
-        const user = site === 'claude' ? 'data-testid="user-message"' : 'data-turn="user"';
-        const answer = site === 'claude' ? 'class="font-claude-response"' : 'data-message-author-role="assistant"';
-        turns += '<article data-id="' + i + '"><div class="' + (i === 0 ? 'bubble' : '') + '"><section ' + user + stable + '>You said: 继续</section>' + (i === 0 ? '<div style="height:250px">Long prompt bubble</div>' : '') + '</div><div ' + answer + '><h2>Chapter' + i + '</h2><pre>Copy code<code>const first = 1</code></pre><div data-testid="thinking"><h3>思考污染</h3></div></div><div><h3>污染标题</h3></div></article>';
+        if (site === 'gemini') {
+          const parentId = i < 2 ? ' id="u' + i + '"' : '';
+          turns += '<article data-id="' + i + '"' + parentId + '><div class="' + (i === 0 ? 'bubble' : '') + '"><user-query><div class="query-text"><span class="cdk-visually-hidden">You said</span><p class="query-text-line">继续</p><button>编辑</button></div></user-query>' + (i === 0 ? '<div style="height:250px">Long prompt bubble</div>' : '') + '</div><model-response><h2>Chapter' + i + '</h2><pre>Copy code<code>const first = 1</code></pre><model-thoughts><h3>思考污染</h3></model-thoughts></model-response><div><h3>污染标题</h3></div></article>';
+        } else if (site === 'deepseek') {
+          const keyAttr = i < 2 ? ' data-virtual-list-item-key="u' + i + '"' : '';
+          turns += '<article data-id="' + i + '"><div class="' + (i === 0 ? 'bubble' : '') + '"' + keyAttr + '><div class="ds-message"><div>继续</div></div>' + (i === 0 ? '<div style="height:250px">Long prompt bubble</div>' : '') + '</div><div class="ds-message"><div class="ds-think-content"><h3>思考污染</h3></div><div class="ds-assistant-message-main-content"><div class="ds-markdown"><h2>Chapter' + i + '</h2><pre>Copy code<code>const first = 1</code></pre></div></div></div><div><h3>污染标题</h3></div></article>';
+        } else {
+          const stable = i < 2 ? ' data-message-id="u' + i + '"' : '';
+          const user = site === 'claude' ? 'data-testid="user-message"' : 'data-turn="user"';
+          const answer = site === 'claude' ? 'class="font-claude-response"' : 'data-message-author-role="assistant"';
+          turns += '<article data-id="' + i + '"><div class="' + (i === 0 ? 'bubble' : '') + '"><section ' + user + stable + '>You said: 继续</section>' + (i === 0 ? '<div style="height:250px">Long prompt bubble</div>' : '') + '</div><div ' + answer + '><h2>Chapter' + i + '</h2><pre>Copy code<code>const first = 1</code></pre><div data-testid="thinking"><h3>思考污染</h3></div></div><div><h3>污染标题</h3></div></article>';
+        }
       }
       const fixture = path.join(temp, 'c', site + '.html');
       fs.writeFileSync(

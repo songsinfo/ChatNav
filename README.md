@@ -1,12 +1,12 @@
 # ChatNav
 
-在 ChatGPT 和 Claude 网页右侧显示极简鱼眼绿点对话导航轨：纯本地运行、零外部网络请求，支持 ChatGPT 虚拟滚动全量历史捕获、悬停预览问题与模型回答摘要、章节与代码块跳转及回原位。
+在 ChatGPT、Claude、Gemini 和 DeepSeek 网页右侧显示极简鱼眼绿点对话导航轨：纯本地运行、零外部网络请求，支持 ChatGPT 虚拟滚动全量历史捕获、悬停预览问题与模型回答摘要、章节与代码块跳转及回原位。
 
 ## 安装 / 更新
 
 1. Chrome 地址栏输入 `chrome://extensions/`，打开「开发者模式」。
 2. 点「加载已解压的扩展程序」，选择本仓库目录（若已加载，点击扩展卡片上的「刷新」图标）。
-3. 刷新 `chatgpt.com` 或 `claude.ai` 对话页面。
+3. 刷新 `chatgpt.com`、`claude.ai`、`gemini.google.com` 或 `chat.deepseek.com` 对话页面。
 
 ## 使用
 

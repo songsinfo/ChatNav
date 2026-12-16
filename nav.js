@@ -1,14 +1,34 @@
 (() => {
 'use strict';
 const C = ChatNavCore;
-const claude = location.hostname === 'claude.ai' || (location.protocol === 'file:' && document.body.dataset.chatnavExample === 'claude');
-const query = claude
+const siteKind = (() => {
+  const h = location.hostname;
+  const ex = location.protocol === 'file:' ? document.body.dataset.chatnavExample : '';
+  if (h === 'claude.ai' || ex === 'claude') return 'claude';
+  if (h === 'gemini.google.com' || ex === 'gemini') return 'gemini';
+  if (h === 'chat.deepseek.com' || ex === 'deepseek') return 'deepseek';
+  return 'chatgpt';
+})();
+const isChatGpt = siteKind === 'chatgpt';
+const query = siteKind === 'claude'
   ? '[data-testid="user-message"]'
-  : '[data-message-author-role="user"],[data-turn="user"],[data-chatgpt-search-unit-key$=":user"],[data-accepted-prompt-id],[data-transcript-key^="user-message-"]';
-const answerSel = '[data-message-author-role="assistant"],[data-turn="assistant"],[data-testid="assistant-message"],[data-chatgpt-assistant-response],[data-turn-response="answer"],[data-markdown-text-style="assistant-message"],.font-claude-response,.font-claude-message';
-const noiseSel = '[role="dialog"],[data-testid*="thinking"],[data-testid*="artifact"],[data-testid*="canvas"]';
+  : siteKind === 'gemini'
+    ? 'user-query'
+    : siteKind === 'deepseek'
+      ? '.ds-message:not(:has(.ds-assistant-message-main-content,.ds-markdown))'
+      : '[data-message-author-role="user"],[data-turn="user"],[data-chatgpt-search-unit-key$=":user"],[data-accepted-prompt-id],[data-transcript-key^="user-message-"]';
+const answerSel = siteKind === 'gemini'
+  ? 'model-response'
+  : siteKind === 'deepseek'
+    ? '.ds-message:has(.ds-assistant-message-main-content),.ds-message:has(.ds-markdown),.ds-assistant-message-main-content'
+    : '[data-message-author-role="assistant"],[data-turn="assistant"],[data-testid="assistant-message"],[data-chatgpt-assistant-response],[data-turn-response="answer"],[data-markdown-text-style="assistant-message"],.font-claude-response,.font-claude-message';
+const noiseSel = '[role="dialog"],[data-testid*="thinking"],[data-testid*="artifact"],[data-testid*="canvas"],model-thoughts,.thought-container,.ds-think-content';
 const scope = () => {
-  const sel = claude ? '[data-testid="transcript-list"],main' : 'main';
+  const sel = siteKind === 'claude'
+    ? '[data-testid="transcript-list"],main'
+    : siteKind === 'gemini'
+      ? 'chat-window,main'
+      : 'main';
   const list = document.querySelectorAll ? [...document.querySelectorAll(sel)] : [];
   const vis = list.find(el => {
     if (!el?.isConnected || el.getClientRects().length === 0) return false;
@@ -17,7 +37,7 @@ const scope = () => {
     }
     return true;
   });
-  return vis || document.querySelector(claude ? '[data-testid="transcript-list"]' : 'main') || document.querySelector('main') || document.body;
+  return vis || document.querySelector(sel) || document.querySelector('main') || document.body;
 };
 
 const host = document.createElement('aside');
@@ -293,8 +313,8 @@ const convIdOf = path => ((path || '').match(/\/(?:c|chat)\/([0-9a-f][0-9a-f-]{1
 
 const canPersistRoute = r => {
   if (!storage || !r) return false;
-  try { return /\/(c|chat|share)\/[^/]+/.test(new URL(r).pathname); }
-  catch { return /\/(c|chat|share)\/[^/]+/.test(r); }
+  try { return /\/(c|chat|share|app|gem)\/[^/]+/.test(new URL(r).pathname); }
+  catch { return /\/(c|chat|share|app|gem)\/[^/]+/.test(r); }
 };
 
 function cancelPendingJump(clearBanner = true) {
@@ -317,7 +337,7 @@ function showLoadingJump(msg) {
 }
 
 function pullCapturedTurns() {
-  if (claude) return;
+  if (!isChatGpt) return;
   const cid = convIdOf(location.pathname);
   if (!cid || typeof CustomEvent === 'undefined') return;
   document.dispatchEvent(new CustomEvent('chatnav:turns-pull', { detail: cid }));
@@ -478,6 +498,23 @@ function extractAnswerSnippet(answerNode) {
   return text(clone).slice(0, 120);
 }
 
+function extractUserText(n) {
+  if (siteKind === 'gemini') {
+    const target = n.querySelector('.query-text,.query-text-line,user-query-content') || n;
+    if (target.cloneNode) {
+      const clone = target.cloneNode(true);
+      clone.querySelectorAll?.('button,[role="button"],mat-icon,svg,.cdk-visually-hidden,.sr-only,script,style').forEach(x => x.remove());
+      const t = text(clone);
+      if (t) return t;
+    }
+    const raw = text(target);
+    if (raw) return raw;
+    return n.querySelector('img,user-uploaded-image,user-uploaded-file,file-preview,.file-chip') ? '[图片或文件]' : '';
+  }
+  const msg = n.querySelector('[data-message-author-role="user"],[data-accepted-prompt-id]') || n;
+  return text(msg).replace(/^(?:You said\s*[:：]|你说\s*[:：])\s*/i, '');
+}
+
 function scan() {
   if (!host.isConnected) document.body.append(host);
   if (route !== location.origin + location.pathname) reset();
@@ -489,10 +526,11 @@ function scan() {
     if (n.matches(query)) {
       if (n.parentElement?.closest(query) || !available(n)) continue;
       const msg = n.querySelector('[data-message-author-role="user"],[data-accepted-prompt-id]') || n;
-      const q = text(msg).replace(/^(?:You said\s*[:：]|你说\s*[:：])\s*/i, '');
+      const q = extractUserText(n);
       if (!q) continue;
       const rawIds = [
         msg.getAttribute('data-message-id'),
+        n.closest('[data-message-id]')?.getAttribute('data-message-id'),
         msg.getAttribute('data-accepted-prompt-id'),
         n.getAttribute('data-accepted-prompt-id'),
         msg.getAttribute('data-chatgpt-search-message-ids'),
@@ -501,7 +539,9 @@ function scan() {
         (n.getAttribute('data-chatgpt-search-unit-key') || '').replace(/:user$/, ''),
         n.getAttribute('data-transcript-key'),
         n.getAttribute('data-turn-key'),
-        n.closest('[data-turn-id]')?.getAttribute('data-turn-id')
+        n.closest('[data-turn-id]')?.getAttribute('data-turn-id'),
+        n.closest('[data-virtual-list-item-key]')?.getAttribute('data-virtual-list-item-key'),
+        siteKind === 'gemini' ? (n.parentElement?.id || n.parentElement?.parentElement?.id) : null
       ].filter(Boolean);
       const stable = rawIds[0] || null;
       let saved = nodeIds.get(n);
@@ -1133,7 +1173,7 @@ observer.observe(document.body, {
   childList: true,
   characterData: true,
   attributes: true,
-  attributeFilter: ['data-message-id', 'data-message-author-role', 'data-turn', 'data-testid', 'data-accepted-prompt-id', 'data-transcript-key', 'data-turn-transcript', 'data-talvt-turn-state']
+  attributeFilter: ['id', 'data-message-id', 'data-message-author-role', 'data-turn', 'data-testid', 'data-accepted-prompt-id', 'data-transcript-key', 'data-turn-transcript', 'data-talvt-turn-state', 'data-virtual-list-item-key']
 });
 window.addEventListener('popstate', queue);
 window.navigation?.addEventListener('currententrychange', queue);
