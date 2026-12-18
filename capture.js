@@ -93,7 +93,7 @@
         const q = textFromMessage(m).replace(/\s+/g, ' ').trim();
         current = {
           id: m.id,
-          q: q || '[图片或文件]',
+          q,
           headings: [],
           bold: '',
           answer: ''

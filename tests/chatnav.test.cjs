@@ -1,10 +1,30 @@
 const assert = require('node:assert/strict'), fs = require('fs'), vm = require('vm');
 const C = require('../core.js');
+const en = require('../_locales/en/messages.json');
+const zh = require('../_locales/zh_CN/messages.json');
+const usedKeys = new Set();
+for (const file of ['core.js', 'nav.js']) {
+  const source = fs.readFileSync(require.resolve('../' + file), 'utf8');
+  for (const [, key] of source.matchAll(/\bt\(\s*['"](\w+)['"]/g)) usedKeys.add(key);
+}
+for (const messages of [en, zh, require('../_locales/zh_TW/messages.json')]) {
+  for (const field of ['name', 'description']) {
+    const key = require('../manifest.json')[field].match(/^__MSG_(\w+)__$/)[1];
+    usedKeys.add(key);
+    assert(messages[key].message.length <= (field === 'name' ? 75 : 132));
+  }
+  assert.deepEqual(Object.keys(messages).sort(), [...usedKeys].sort());
+}
 
 // 1. Core label extraction: keep meaningful prompt text instead of isolated English words.
 assert.equal(C.label('继续', ['一、竞品调研'], '', 4), '竞品调研');
 assert.equal(C.label('Redis呢？', [], '', 1), 'Redis呢');
 assert.equal(C.label('C', [], '', 2), '追问 2');
+assert.equal(C.label('Why?', ['Overview', 'Cache invalidation'], '', 1), 'Cache invalidation');
+assert.equal(C.label('繼續', ['結論', '快取失效'], '', 1), '快取失效');
+assert.equal(C.label('How can I troubleshoot intermittent network failures in production?', [], '', 1), 'How can I troubleshoot intermittent network…');
+const identifier = 'VeryLongIdentifier'.repeat(3);
+assert.equal(C.label('More', ['“ ' + identifier + ' ”'], '', 1), identifier.slice(0, 44) + '…');
 assert.equal(C.label('研究 Timeline 源码实现原理', [], '', 9), '研究 Timeline 源码实现原理');
 assert.equal(C.label('我想看看 antigravity 的路由是怎么做的', [], '', 1), '我想看看 antigravity 的路由是怎…');
 assert.equal(C.label('git rebase 和 merge 有什么区别', [], '', 1), 'git rebase 和 merge 有什么…');
@@ -109,11 +129,12 @@ async function main() {
       items.push(n, ans, heading);
     }
 
+    const listeners = {};
     const doc = {
       body, scrollingElement: body,
       createElement: t => { const n = new N(t); n.isConnected = false; return n; },
       createTextNode: t => ({ nodeType: 3, textContent: t }),
-      documentElement: box, querySelector: () => box, addEventListener() {}
+      documentElement: box, querySelector: () => box, addEventListener(type, fn) { listeners[type] = fn; }
     };
     const run = () => { while (frames.length) frames.shift()(); };
     const reads = [], writes = [], loc = { hostname: site, pathname: '/c/123', origin: site };
@@ -124,9 +145,15 @@ async function main() {
       set: value => { writes.push(value); Object.assign(storeState, value); return Promise.resolve(); }
     };
 
-    vm.runInNewContext(fs.readFileSync(require.resolve('../nav.js'), 'utf8'), {
-      ChatNavCore: C, document: doc, window: { addEventListener() {} },
-      chrome: { storage: { local: storage } },
+    const english = site === 'chatgpt.com';
+    const messages = english ? en : zh;
+    const i18n = { getMessage(key, values) {
+      const entry = messages[key];
+      return entry.message.replace(/\$(\w+)\$/g, (_, name) => values[Number(entry.placeholders[name].content.slice(1)) - 1]);
+    } };
+    const context = vm.createContext({
+      document: doc, window: { addEventListener() {} },
+      chrome: { i18n, storage: { local: storage } },
       location: loc, getComputedStyle: () => ({ overflowY: 'auto' }), performance,
       innerHeight: 800, innerWidth: 1000,
       requestAnimationFrame: f => frames.push(f),
@@ -136,6 +163,8 @@ async function main() {
       MutationObserver: class { constructor(f) { mutation = f; } observe() {} }
     });
 
+    for (const file of ['core.js', 'nav.js']) vm.runInContext(fs.readFileSync(require.resolve('../' + file), 'utf8'), context);
+    assert.equal(vm.runInContext("ChatNavCore.label('继续', [], '', 3)", context), english ? 'Follow-up 3' : '追问 3');
     const id = s => shadow.getElementById(s);
     assert.equal(id('rail').children.length, 0, 'do not render before storage loads');
 
@@ -159,6 +188,8 @@ async function main() {
     const dot = id('rail').querySelectorAll('.node.q')[3];
     dot.onmouseenter();
     assert.equal(id('popup').hidden, false, 'hovering rail opens single-turn preview');
+    assert.equal(id('popup').children[0].children[1].children[0].attrs['aria-label'], english ? 'Pin' : '固定');
+    assert.equal(id('popup').children[0].children[1].children[1].textContent, english ? 'Rename' : '改名');
     assert.equal(id('toc').hidden, true, 'TOC does not auto-open on hover');
     id('popup').children.at(-1).onclick();
     run();
@@ -179,9 +210,27 @@ async function main() {
     // Toggle TOC manually.
     id('toggle-toc').onclick();
     assert.equal(id('toc').hidden, false);
+    assert.equal(id('toc').children[0].children[0].textContent, english ? 'Conversation outline (12)' : '对话目录 (12)');
+    assert.equal(id('toc').children[0].children[1].attrs['aria-label'], english ? 'Close outline' : '关闭目录');
     assert.equal(id('toc').querySelectorAll('[data-toc-q]').length, 12);
+    const pinned = id('toc').querySelectorAll('[data-toc-q]')[3].parentElement;
+    const ops = pinned.children.find(n => n.className === 'ops').children;
+    assert.equal(ops[0].attrs['aria-label'], english ? 'Unpin' : '取消固定');
+    assert.equal(ops[1].attrs['aria-label'], english ? 'Rename' : '改名');
     id('toggle-toc').onclick();
     assert.equal(id('toc').hidden, true);
+
+    if (english) {
+      listeners['chatnav:turns-updated']({ detail: { turns: [{ id: 'image', q: '' }, { id: 'Question0', q: '' }] } });
+      const dots = id('rail').querySelectorAll('.node.q');
+      assert.equal(dots[0].attrs['aria-label'], '1. [Image or file]');
+      assert.equal(dots[1].attrs['aria-label'], '2. Question0', 'prefer mounted text');
+      listeners['chatnav:turns-updated']({ detail: { turns: [] } });
+    }
+    i18n.getMessage = () => { throw new Error('Extension context invalidated.'); };
+    id('toggle-toc').onclick();
+    assert.equal(id('toc').children[0].children[0].textContent, '对话目录 (12)');
+    id('toggle-toc').onclick();
 
     // Empty lists can still receive Enter event.
     items.length = 0;
@@ -213,7 +262,8 @@ async function main() {
     return makeResp({
       messages: [
         { id: 'u-new', author: { role: 'user' }, content: { content_type: 'text', parts: ['最新提问'] } },
-        { id: 'a-new', author: { role: 'assistant' }, content: { content_type: 'text', parts: ['### 最新章节\n最新正文'] } }
+        { id: 'a-new', author: { role: 'assistant' }, content: { content_type: 'text', parts: ['### 最新章节\n最新正文'] } },
+        { id: 'image', author: { role: 'user' }, content: { content_type: 'multimodal_text', parts: [{ content_type: 'image_asset_pointer' }] } }
       ],
       page_info: { has_previous_page: true, has_next_page: false, start_cursor: 'cur-1' }
     });
@@ -238,7 +288,8 @@ async function main() {
   assert(lastEv, 'capture.js emitted turns-updated');
   const parsed = JSON.parse(lastEv.detail);
   assert.equal(parsed.complete, true, 'paginated backwards to complete history');
-  assert.deepEqual(parsed.turns.map(t => t.id), ['u-old', 'u-new']);
+  assert.deepEqual(parsed.turns.map(t => t.id), ['u-old', 'u-new', 'image']);
+  assert.equal(parsed.turns[2].q, '', 'leave attachment translation to the UI');
   assert.deepEqual(parsed.turns[0].headings, ['早期章节']);
   assert.equal(parsed.turns[0].answer, '早期章节 早期正文');
   assert.deepEqual(parsed.turns[1].headings, ['最新章节']);

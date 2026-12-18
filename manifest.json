@@ -1,8 +1,10 @@
 {
   "manifest_version": 3,
-  "name": "ChatNav · 对话导航",
-  "version": "0.2.0",
-  "description": "在 ChatGPT、Claude、Gemini 和 DeepSeek 右侧显示极简鱼眼绿点导航轨，支持悬停预览问题与回答摘要、章节跳转与回原位。",
+  "name": "__MSG_extName__",
+  "version": "0.2.2",
+  "description": "__MSG_extDescription__",
+  "default_locale": "en",
+  "icons": { "128": "icon128.png" },
   "permissions": ["storage"],
   "content_scripts": [
     {

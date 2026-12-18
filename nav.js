@@ -1,6 +1,7 @@
 (() => {
 'use strict';
 const C = ChatNavCore;
+const { t } = C;
 const siteKind = (() => {
   const h = location.hostname;
   const ex = location.protocol === 'file:' ? document.body.dataset.chatnavExample : '';
@@ -43,7 +44,7 @@ const scope = () => {
 const host = document.createElement('aside');
 host.id = 'chatnav-tabs';
 host.hidden = true;
-host.setAttribute('aria-label', 'ChatNav 对话导航');
+host.setAttribute('aria-label', t('extName', 'ChatNav · 对话导航'));
 const root = host.attachShadow({ mode: 'open' });
 
 const css = document.createElement('style');
@@ -275,14 +276,16 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--dot);outline-of
 
 const bar = document.createElement('div'); bar.id = 'bar';
 const hist = document.createElement('div'); hist.id = 'history';
-const tocBtn = document.createElement('button'); tocBtn.id = 'toggle-toc'; tocBtn.className = 'icon-btn'; tocBtn.textContent = '≡'; tocBtn.title = '展开/收起目录'; tocBtn.setAttribute('aria-label', '展开或收起目录');
+const tocBtn = document.createElement('button'); tocBtn.id = 'toggle-toc'; tocBtn.className = 'icon-btn'; tocBtn.textContent = '≡';
+tocBtn.title = t('toggleToc', '展开或收起目录');
+tocBtn.setAttribute('aria-label', tocBtn.title);
 bar.append(hist, tocBtn);
 
 const rail = document.createElement('div');
 rail.id = 'rail';
 rail.tabIndex = 0;
 rail.setAttribute('role', 'slider');
-rail.setAttribute('aria-label', '对话导航轨，上下键浏览，回车跳转');
+rail.setAttribute('aria-label', t('railLabel', '对话导航轨，上下键浏览，回车跳转'));
 
 const toc = document.createElement('div'); toc.id = 'toc'; toc.className = 'panel'; toc.hidden = true;
 const popup = document.createElement('div'); popup.id = 'popup'; popup.className = 'panel'; popup.hidden = true;
@@ -300,6 +303,11 @@ function el(parent, tag, cls, txt, fn) {
   return n;
 }
 const button = (p, c, s, f) => el(p, 'button', c, s, f);
+function iconButton(parent, cls, icon, label, action) {
+  const b = button(parent, cls, icon, action);
+  b.title = label;
+  b.setAttribute('aria-label', label);
+}
 
 let rows = [], prefs = {};
 let byId = new Map(), route = '', box = null, positions = [], partPositions = [];
@@ -335,7 +343,7 @@ function showLoadingJump(msg) {
   note.dataset.sticky = '1';
   note.replaceChildren();
   el(note, 'span', '', msg);
-  button(note, '', '取消', () => cancelPendingJump(true));
+  button(note, '', t('cancel', '取消'), () => cancelPendingJump(true));
   note.hidden = false;
 }
 
@@ -403,13 +411,13 @@ function persistPatch(patchMap, targetRoute = route) {
   if (!targetRoute || location.origin + location.pathname !== targetRoute) return;
   applyLocalPatch(patchMap);
   if (!canPersistRoute(targetRoute)) {
-    notify('本次修改仅在当前页面生效');
+    notify(t('pageOnly', '本次修改仅在当前页面生效'));
     return;
   }
   const key = targetRoute, current = generation, value = { ...prefs };
   saveQueue = saveQueue
     .then(() => storage.set({ [key]: value }))
-    .catch(() => { if (current === generation) notify('无法保存到本机'); });
+    .catch(() => { if (current === generation) notify(t('saveError', '无法保存到本机')); });
 }
 
 function reset() {
@@ -427,7 +435,7 @@ function reset() {
     saveQueue.then(() => storage.get(key)).then(obj => {
       if (current === generation) prefs = obj?.[key] || {};
     }).catch(() => {
-      if (current === generation) notify('无法读取本地设置');
+      if (current === generation) notify(t('readError', '无法读取本地设置'));
     }).finally(() => {
       if (current === generation) { loading = false; scan(); }
     });
@@ -512,7 +520,7 @@ function extractUserText(n) {
     }
     const raw = text(target);
     if (raw) return raw;
-    return n.querySelector('img,user-uploaded-image,user-uploaded-file,file-preview,.file-chip') ? '[图片或文件]' : '';
+    return n.querySelector('img,user-uploaded-image,user-uploaded-file,file-preview,.file-chip') ? null : '';
   }
   const msg = n.querySelector('[data-message-author-role="user"],[data-accepted-prompt-id]') || n;
   return text(msg).replace(/^(?:You said\s*[:：]|你说\s*[:：])\s*/i, '');
@@ -529,7 +537,8 @@ function scan() {
     if (n.matches(query)) {
       if (n.parentElement?.closest(query) || !available(n)) continue;
       const msg = n.querySelector('[data-message-author-role="user"],[data-accepted-prompt-id]') || n;
-      const q = extractUserText(n);
+      const userText = extractUserText(n);
+      const q = userText ?? t('attachment', '[图片或文件]');
       if (!q) continue;
       const rawIds = [
         msg.getAttribute('data-message-id'),
@@ -549,7 +558,8 @@ function scan() {
       const stable = rawIds[0] || null;
       let saved = nodeIds.get(n);
       if (!saved || saved.q !== q || saved.stable !== stable) {
-        const id0 = stable || C.hash(q);
+        // Keep existing Gemini attachment bookmark IDs across UI languages.
+        const id0 = stable || C.hash(userText ?? '[图片或文件]');
         const duplicate = stable ? 0 : (duplicates.get(id0) || 0);
         if (!stable) duplicates.set(id0, duplicate + 1);
         saved = { q, stable, id: 'm:' + id0 + ':' + duplicate };
@@ -572,7 +582,7 @@ function scan() {
       const code = n.tagName === 'PRE';
       const content = text(code ? (n.querySelector('code') || n) : n);
       if (!content) continue;
-      const name = code ? ('代码 · ' + content.slice(0, 42)) : C.clean(content).slice(0, 80);
+      const name = code ? (t('code', '代码') + ' · ' + content.slice(0, 42)) : C.clean(content).slice(0, 80);
       if (!name) continue;
       const part = { node: n, name, code };
       last.parts.push(part);
@@ -601,6 +611,7 @@ function scan() {
         dr = domRows.find(d => !usedDom.has(d) && (d.q === ct.q || (cn && (norm(d.q).startsWith(cn) || cn.startsWith(norm(d.q)))))) || null;
       }
       if (dr) usedDom.add(dr);
+      const q = dr?.q || ct.q || t('attachment', '[图片或文件]');
       const id = 'm:' + ct.id + ':0';
       const ctSections = (ct.headings || []).map(h => C.clean(h).slice(0, 80)).filter(Boolean);
       if (dr) {
@@ -608,7 +619,7 @@ function scan() {
         const parts = dr.parts.length ? dr.parts : sections;
         const titles = dr.titles.length ? dr.titles : ctSections;
         merged.push({
-          id, q: dr.q || ct.q, node: dr.node,
+          id, q, node: dr.node,
           parts, sections, titles,
           bold: dr.bold || ct.bold || '',
           answerNode: dr.answerNode, answer: ct.answer || ''
@@ -616,7 +627,7 @@ function scan() {
       } else {
         const sections = ctSections.map(name => ({ node: null, name, code: false }));
         merged.push({
-          id, q: ct.q, node: null,
+          id, q, node: null,
           parts: sections, sections, titles: ctSections,
           bold: ct.bold || '', answerNode: null, answer: ct.answer || ''
         });
@@ -832,14 +843,17 @@ function resolvePendingJump() {
   if (!pendingJump.startedAt) pendingJump.startedAt = now;
   if (pendingJump.stalled >= 100 || (now - pendingJump.startedAt) >= 60000) {
     cancelPendingJump(true);
-    notify('加载超时，请手动滚动查看');
+    notify(t('timeout', '加载超时，请手动滚动查看'));
     return;
   }
   pendingJump.attempts++;
 
   const goingUp = targetIdx < minMounted;
   const goingDown = maxMounted >= 0 && targetIdx > maxMounted;
-  showLoadingJump((goingDown ? '正在向下加载第 ' : '正在向上加载第 ') + (targetIdx + 1) + ' 轮…');
+  const turn = targetIdx + 1;
+  showLoadingJump(goingDown
+    ? t('loadingDown', '正在向下加载第 ' + turn + ' 轮…', turn)
+    : t('loadingUp', '正在向上加载第 ' + turn + ' 轮…', turn));
 
   const step = Math.max(box.clientHeight * 1.35, 900);
   if (pendingJump.attempts === 1 && knownY.has(id)) {
@@ -867,7 +881,7 @@ function resolvePendingJump() {
 
 function go(r, n = r.node, sectionName = '') {
   if (!byId.has(r.id) || route !== location.origin + location.pathname) {
-    notify('这段内容已卸载，请手动滚动加载');
+    notify(t('unloaded', '这段内容已卸载，请手动滚动加载'));
     queue();
     return;
   }
@@ -898,7 +912,7 @@ function travel(from, to) {
   else {
     lock = null;
     box.scrollTo({ top: a.scroll, behavior: 'instant' });
-    notify('原文已卸载，已返回近似位置');
+    notify(t('approximate', '原文已卸载，已返回近似位置'));
   }
   historyUI();
 }
@@ -907,29 +921,30 @@ function historyUI() {
   hist.replaceChildren();
   if (back.length) {
     const b = button(hist, 'icon-btn', '↩', () => travel(back, forward));
-    b.title = '回到刚才的位置';
-    b.setAttribute('aria-label', '回原位');
+    b.title = t('backHint', '回到刚才的位置');
+    b.setAttribute('aria-label', t('back', '回原位'));
   }
   if (forward.length) {
     const b = button(hist, 'icon-btn', '→', () => travel(forward, back));
-    b.title = '前进';
-    b.setAttribute('aria-label', '前进');
+    b.title = t('forward', '前进');
+    b.setAttribute('aria-label', b.title);
   }
 }
 
 function edit(r) {
   closeModals();
   editor.replaceChildren();
-  el(editor, 'div', 'title', '自定义标题');
+  el(editor, 'div', 'title', t('customTitle', '自定义标题'));
   const input = el(editor, 'input', '', '');
-  input.maxLength = 24;
+  input.setAttribute('aria-label', t('customTitle', '自定义标题'));
+  input.maxLength = 48;
   input.value = r.label;
   const actions = el(editor, 'div', 'line', '');
   actions.style.marginTop = '10px';
-  button(actions, 'ctrl', '恢复自动', () => update(r, { label: null, pin: false }));
-  button(actions, 'ctrl', '取消', closeModals);
+  button(actions, 'ctrl', t('resetTitle', '恢复自动'), () => update(r, { label: null, pin: false }));
+  button(actions, 'ctrl', t('cancel', '取消'), closeModals);
   const save = () => update(r, { label: input.value.trim() || null, pin: true });
-  button(actions, 'solid', '保存', save);
+  button(actions, 'solid', t('save', '保存'), save);
   input.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) save(); };
   place(editor, innerHeight / 2);
   input.select();
@@ -947,12 +962,12 @@ function show(i, center, secIdx = -1) {
   const left = el(head, 'div', '', '');
   left.style.display = 'flex'; left.style.alignItems = 'center'; left.style.gap = '6px';
   el(left, 'span', 'minor', (i + 1) + ' / ' + rows.length);
-  if (r.manual) el(left, 'span', 'badge', '手动');
+  if (r.manual) el(left, 'span', 'badge', t('manual', '手动'));
 
   const right = el(head, 'div', '', '');
   right.style.display = 'flex'; right.style.gap = '2px';
-  button(right, 'ctrl', r.pin ? '★' : '☆', () => update(r, { pin: !r.pin })).title = r.pin ? '取消固定' : '固定标记';
-  button(right, 'ctrl', '改名', () => edit(r));
+  iconButton(right, 'ctrl', r.pin ? '★' : '☆', r.pin ? t('unpin', '取消固定') : t('pin', '固定'), () => update(r, { pin: !r.pin }));
+  button(right, 'ctrl', t('rename', '改名'), () => edit(r));
 
   const titleEl = el(popup, 'div', 'title', r.label);
   titleEl.title = r.q;
@@ -964,7 +979,7 @@ function show(i, center, secIdx = -1) {
   }
 
   if (r.parts.length) {
-    el(popup, 'div', 'minor', '回答内章节与代码');
+    el(popup, 'div', 'minor', t('sections', '回答内章节与代码'));
     let sCount = 0;
     r.parts.forEach(part => {
       const isSelected = !part.code && sCount === secIdx;
@@ -990,8 +1005,8 @@ function hover(i, center, secIdx = -1) {
 function drawToc() {
   toc.replaceChildren();
   const head = el(toc, 'div', 'line', '');
-  el(head, 'div', 'title', '对话目录 (' + rows.length + ')');
-  button(head, 'ctrl', '✕', () => { tocOpen = false; toc.hidden = true; tocBtn.classList.remove('on'); });
+  el(head, 'div', 'title', t('toc', '对话目录 (' + rows.length + ')', rows.length));
+  iconButton(head, 'ctrl', '✕', t('closeToc', '关闭目录'), () => { tocOpen = false; toc.hidden = true; tocBtn.classList.remove('on'); });
 
   rows.forEach((r, i) => {
     const wrap = el(toc, 'div', 'toc-row' + (i === active ? ' on' : ''), '');
@@ -1001,12 +1016,12 @@ function drawToc() {
     qBtn.title = r.q;
     el(qBtn, 'span', 'toc-dot' + (r.pin ? ' pin' : ''), '');
     el(qBtn, 'span', 'txt', (i + 1) + '. ' + r.label);
-    if (r.manual) el(qBtn, 'span', 'badge', '手动');
+    if (r.manual) el(qBtn, 'span', 'badge', t('manual', '手动'));
     qBtn.oncontextmenu = e => { e.preventDefault(); edit(r); };
 
     const ops = el(wrap, 'div', 'ops', '');
-    button(ops, 'op', r.pin ? '★' : '☆', () => update(r, { pin: !r.pin })).title = r.pin ? '取消固定' : '固定';
-    button(ops, 'op', '✎', () => edit(r)).title = '改名';
+    iconButton(ops, 'op', r.pin ? '★' : '☆', r.pin ? t('unpin', '取消固定') : t('pin', '固定'), () => update(r, { pin: !r.pin }));
+    iconButton(ops, 'op', '✎', t('rename', '改名'), () => edit(r));
 
     let sIdx = 0;
     r.parts.forEach(part => {
